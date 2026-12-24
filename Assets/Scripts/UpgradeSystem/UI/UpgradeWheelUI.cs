@@ -111,31 +111,22 @@ public class UpgradeWheelUI : MonoBehaviour
         isTransitionMode = true;
         transitionAllowedTier = allowedTier;
         transitionParentUpgrade = string.IsNullOrEmpty(parentUpgrade) ? "" : parentUpgrade;
+        selectedTier2Option = null;
         DebugLog($"Set to transition mode: Tier {allowedTier}, Parent: {transitionParentUpgrade}");
 
-        // Update the state based on allowed tier
-        if (allowedTier == 1)
-        {
-            currentState = UpgradeState.SelectingTier1;
-        }
-        else if (allowedTier == 2)
+        // Only store the mode here. Buttons are built once, in ShowWheelForTransition,
+        // so they are no longer created twice (here and again when the wheel opens).
+        if (allowedTier == 2)
         {
             currentState = UpgradeState.SelectingTier2;
-
-            // Set a dummy tier 1 selection to enable tier 2 buttons
+            // The tier 1 choice was made in an earlier transition scene.
             selectedTier1Option = new WheelUpgradeOption(transitionParentUpgrade, "", 1);
-            DebugLog($"Set selectedTier1Option to: {transitionParentUpgrade}");
-
-            // ★★★ NEW: 高亮已選擇的 Tier 1 選項 ★★★
-            HighlightSelectedTier1Option(transitionParentUpgrade);
-
-            // ★★★ 關鍵：生成並顯示對應的 Tier 2 升級選項 ★★★
-            GenerateAndShowTier2Options(transitionParentUpgrade);
         }
-
-        // added to update
-        UpdateButtonStatesTransition();
-        DebugLog("✅ Button states updated after SetTransitionMode");
+        else
+        {
+            currentState = UpgradeState.SelectingTier1;
+            selectedTier1Option = null;
+        }
     }
 
     public bool IsInTransitionMode()
@@ -151,228 +142,6 @@ public class UpgradeWheelUI : MonoBehaviour
     public string GetTransitionParentUpgrade()
     {
         return transitionParentUpgrade;
-    }
-
-    private void HighlightSelectedTier1Option(string selectedUpgrade)
-    {
-        DebugLog($"Highlighting Tier 1 option: {selectedUpgrade}");
-
-        if (tier1Container == null)
-        {
-            DebugLog("❌ Tier1Container is null, cannot highlight");
-            return;
-        }
-
-        // 確保 Tier 1 container 是可見的
-        tier1Container.gameObject.SetActive(true);
-
-        // 找到所有 Tier 1 按鈕並設定狀態
-        foreach (var button in tier1Buttons)
-        {
-            if (button != null && button.GetUpgradeOption() != null)
-            {
-                string buttonUpgradeName = button.GetUpgradeOption().upgradeName;
-
-                if (buttonUpgradeName.Equals(selectedUpgrade, System.StringComparison.OrdinalIgnoreCase))
-                {
-                    // ✅ 使用 PreviousChoice 狀態來高亮選中的按鈕（橙色）
-                    button.SetButtonState(WheelUpgradeButton.ButtonState.PreviousChoice);
-                    DebugLog($"✅ Set as PreviousChoice: {buttonUpgradeName}");
-                }
-                else
-                {
-                    // ✅ 使用 Disabled 狀態讓其他按鈕變暗
-                    button.SetButtonState(WheelUpgradeButton.ButtonState.Disabled);
-                    DebugLog($"Set as Disabled: {buttonUpgradeName}");
-                }
-            }
-        }
-
-        DebugLog($"✅ Highlighted Tier 1 selection complete");
-    }
-
-    private void GenerateAndShowTier2Options(string parentUpgrade)
-    {
-        DebugLog($"Generating Tier 2 options for parent: {parentUpgrade}");
-
-        // 只清除 Tier 2 按鈕，保留 Tier 1 按鈕的高亮狀態
-        ClearTier2ButtonsOnly();
-
-        // 根據父級升級生成對應的 Tier 2 選項
-        List<WheelUpgradeOption> tier2Options = GetTier2OptionsForParent(parentUpgrade);
-
-        if (tier2Options.Count == 0)
-        {
-            DebugLog($"❌ No Tier 2 options found for parent: {parentUpgrade}");
-            return;
-        }
-
-        DebugLog($"✅ Found {tier2Options.Count} Tier 2 options for {parentUpgrade}");
-
-        // 創建並顯示 Tier 2 按鈕
-        CreateTier2Buttons(tier2Options);
-
-        // 確保 Tier 2 container 是可見的
-        if (tier2Container != null)
-        {
-            tier2Container.gameObject.SetActive(true);
-            DebugLog("Activated Tier 2 container");
-        }
-    }
-
-    /// <summary>
-    /// 獲取指定父級升級的 Tier 2 選項列表
-    /// </summary>
-    private List<WheelUpgradeOption> GetTier2OptionsForParent(string parentUpgrade)
-    {
-        List<WheelUpgradeOption> tier2Options = new List<WheelUpgradeOption>();
-
-        switch (parentUpgrade.ToLower())
-        {
-            case "heavy":
-                tier2Options.Add(CreateSuperHeavyOption());
-                tier2Options.Add(CreateArmorPiercingOption());
-                break;
-
-            case "rapid":
-                tier2Options.Add(CreateMachineGunOption());
-                tier2Options.Add(CreateBurstOption());
-                break;
-
-            case "balanced":
-                tier2Options.Add(CreateVersatileOption());
-                tier2Options.Add(CreateTacticalOption());
-                break;
-
-            default:
-                DebugLog($"❌ Unknown parent upgrade: {parentUpgrade}");
-                // 如果找不到特定的 Tier 2 選項，使用現有的系統方法
-                if (upgradeSystem != null)
-                {
-                    tier2Options = upgradeSystem.GetAvailableUpgrades(2, parentUpgrade);
-                }
-                break;
-        }
-
-        return tier2Options;
-    }
-
-    /// <summary>
-    /// 只清除 Tier 2 按鈕，保留 Tier 1 按鈕
-    /// </summary>
-    private void ClearTier2ButtonsOnly()
-    {
-        foreach (var button in tier2Buttons)
-        {
-            if (button != null && button.gameObject != null)
-                DestroyImmediate(button.gameObject);
-        }
-        tier2Buttons.Clear();
-        DebugLog("Cleared Tier 2 buttons only");
-    }
-
-    // === Tier 2 level up options^^ ===
-
-    private WheelUpgradeOption CreateSuperHeavyOption()
-    {
-        return new WheelUpgradeOption
-        {
-            upgradeName = "SuperHeavy",
-            description = "Super heavy barrel - Extreme damage, very slow",
-            tier = 2,
-            parentUpgradeName = "Heavy",
-            damageMultiplier = 3f,
-            fireRateMultiplier = 0.3f,
-            bulletSizeMultiplier = 2f,
-            moveSpeedMultiplier = 0.6f,
-            healthBonus = 50,
-            tankColor = new Color(0.9f, 0.2f, 0.2f)
-        };
-    }
-
-    private WheelUpgradeOption CreateArmorPiercingOption()
-    {
-        return new WheelUpgradeOption
-        {
-            upgradeName = "ArmorPiercing",
-            description = "Armor piercing barrel - Penetrates armor",
-            tier = 2,
-            parentUpgradeName = "Heavy",
-            damageMultiplier = 1.6f,
-            fireRateMultiplier = 0.8f,
-            bulletSizeMultiplier = 1.2f,
-            moveSpeedMultiplier = 0.9f,
-            healthBonus = 10,
-            tankColor = new Color(0.7f, 0.3f, 0.3f)
-        };
-    }
-
-    private WheelUpgradeOption CreateMachineGunOption()
-    {
-        return new WheelUpgradeOption
-        {
-            upgradeName = "MachineGun",
-            description = "Machine gun barrel - Extreme fire rate",
-            tier = 2,
-            parentUpgradeName = "Rapid",
-            damageMultiplier = 0.3f,
-            fireRateMultiplier = 5f,
-            bulletSizeMultiplier = 0.5f,
-            moveSpeedMultiplier = 1.4f,
-            healthBonus = -40,
-            tankColor = new Color(0.2f, 0.9f, 0.2f)
-        };
-    }
-
-    private WheelUpgradeOption CreateBurstOption()
-    {
-        return new WheelUpgradeOption
-        {
-            upgradeName = "Burst",
-            description = "Burst barrel - Three-shot burst",
-            tier = 2,
-            parentUpgradeName = "Rapid",
-            damageMultiplier = 0.8f,
-            fireRateMultiplier = 2f,
-            bulletSizeMultiplier = 0.8f,
-            moveSpeedMultiplier = 1.1f,
-            healthBonus = -10,
-            tankColor = new Color(0.3f, 0.7f, 0.3f)
-        };
-    }
-
-    private WheelUpgradeOption CreateVersatileOption()
-    {
-        return new WheelUpgradeOption
-        {
-            upgradeName = "Versatile",
-            description = "Versatile barrel - All-around improvement",
-            tier = 2,
-            parentUpgradeName = "Balanced",
-            damageMultiplier = 1.4f,
-            fireRateMultiplier = 1.8f,
-            bulletSizeMultiplier = 1.1f,
-            moveSpeedMultiplier = 1.2f,
-            healthBonus = 5,
-            tankColor = new Color(0.5f, 0.3f, 0.9f)
-        };
-    }
-
-    private WheelUpgradeOption CreateTacticalOption()
-    {
-        return new WheelUpgradeOption
-        {
-            upgradeName = "Tactical",
-            description = "Tactical barrel - Balanced with speed focus",
-            tier = 2,
-            parentUpgradeName = "Balanced",
-            damageMultiplier = 1.2f,
-            fireRateMultiplier = 1.5f,
-            bulletSizeMultiplier = 1f,
-            moveSpeedMultiplier = 1.3f,
-            healthBonus = 0,
-            tankColor = new Color(0.4f, 0.4f, 0.9f)
-        };
     }
 
     /// <summary>
@@ -412,10 +181,14 @@ public class UpgradeWheelUI : MonoBehaviour
         if (!centerPropertiesStored)
             StoreCenterProperties();
 
-        StartCoroutine(ShowWheelAnimation());
+        StopAllCoroutines();
+        ClearAllButtons(); // never stack a second set of buttons on top of old ones
         currentState = UpgradeState.SelectingTier1;
+        selectedTier1Option = null;
+        selectedTier2Option = null;
 
         CreateAllUpgradeButtons();
+        StartCoroutine(ShowWheelAnimation());
         UpdateButtonStates();
 
         UpdateTitle("Select Upgrade");
@@ -432,11 +205,21 @@ public class UpgradeWheelUI : MonoBehaviour
         if (!centerPropertiesStored)
             StoreCenterProperties();
 
-        StartCoroutine(ShowWheelAnimation());
+        StopAllCoroutines();
+        ClearAllButtons(); // never stack a second set of buttons on top of old ones
+        selectedTier2Option = null;
+        if (transitionAllowedTier == 1) selectedTier1Option = null;
 
-        // Don't reset state if we're in transition mode
+        // In transition mode the confirmation dialog (TransitionWheelUpgrade) is the
+        // only way to confirm, so the wheel's own confirm button stays hidden.
+        if (confirmButton != null)
+            confirmButton.gameObject.SetActive(false);
+
         CreateAllUpgradeButtonsWithMode();
         UpdateButtonStatesTransition();
+
+        // Build the buttons before the animation starts, so the fade-in sees them.
+        StartCoroutine(ShowWheelAnimation());
 
         if (transitionAllowedTier == 1)
         {
@@ -458,6 +241,43 @@ public class UpgradeWheelUI : MonoBehaviour
         StopAllCoroutines();
 
         StartCoroutine(HideWheelAnimation());
+    }
+
+    /// <summary>
+    /// Hide right away, without the closing animation. Use this when the caller is
+    /// about to deactivate the wheel's GameObject, which would stop the animation halfway.
+    /// </summary>
+    public void HideWheelImmediate()
+    {
+        StopAllCoroutines();
+        if (blurBackground != null)
+        {
+            Color c = blurBackground.color;
+            c.a = 0f;
+            blurBackground.color = c;
+        }
+        HideWheelInstant();
+    }
+
+    /// <summary>
+    /// Called when the player cancels in the confirmation dialog: forget the pending
+    /// choice and make the options clickable again.
+    /// </summary>
+    public void ClearPendingSelection()
+    {
+        if (transitionAllowedTier == 1) selectedTier1Option = null;
+        selectedTier2Option = null;
+        UpdateButtonStatesTransition();
+        if (transitionAllowedTier == 1)
+        {
+            UpdateTitle("Choose Tank Upgrade");
+            UpdateDescription("Select your tank upgrade for this level");
+        }
+        else
+        {
+            UpdateTitle("Choose Advanced Upgrade");
+            UpdateDescription($"Select advanced upgrade for {transitionParentUpgrade}");
+        }
     }
 
     private void HideWheelInstant()
@@ -505,7 +325,7 @@ public class UpgradeWheelUI : MonoBehaviour
 
             while (elapsed < blurAnimationDuration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float progress = elapsed / blurAnimationDuration;
                 blurBackground.color = Color.Lerp(startColor, endColor, progress);
                 yield return null;
@@ -520,7 +340,7 @@ public class UpgradeWheelUI : MonoBehaviour
 
             while (elapsed < wheelScaleInDuration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float progress = Mathf.SmoothStep(0f, 1f, elapsed / wheelScaleInDuration);
                 wheelContainer.transform.localScale = Vector3.Lerp(Vector3.zero, targetScale, progress);
                 RestoreCenterProperties();
@@ -550,7 +370,7 @@ public class UpgradeWheelUI : MonoBehaviour
 
             while (elapsed < wheelScaleInDuration * 0.5f)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float progress = elapsed / (wheelScaleInDuration * 0.5f);
                 wheelContainer.transform.localScale = Vector3.Lerp(startScale, Vector3.zero, progress);
                 RestoreCenterProperties();
@@ -571,7 +391,7 @@ public class UpgradeWheelUI : MonoBehaviour
 
             while (elapsed < blurAnimationDuration)
             {
-                elapsed += Time.deltaTime;
+                elapsed += Time.unscaledDeltaTime;
                 float progress = elapsed / blurAnimationDuration;
                 blurBackground.color = Color.Lerp(startColor, endColor, progress);
                 yield return null;
@@ -606,14 +426,14 @@ public class UpgradeWheelUI : MonoBehaviour
             }
         }
 
-        yield return new WaitForSeconds(buttonFadeDelay);
+        yield return new WaitForSecondsRealtime(buttonFadeDelay);
 
         for (int i = 0; i < allButtons.Count; i++)
         {
             if (allButtons[i] != null)
             {
                 StartCoroutine(FadeInButton(allButtons[i]));
-                yield return new WaitForSeconds(buttonFadeDelay);
+                yield return new WaitForSecondsRealtime(buttonFadeDelay);
             }
         }
     }
@@ -627,7 +447,7 @@ public class UpgradeWheelUI : MonoBehaviour
         float elapsed = 0f;
         while (elapsed < buttonFadeInDuration)
         {
-            elapsed += Time.deltaTime;
+            elapsed += Time.unscaledDeltaTime;
             float alpha = Mathf.SmoothStep(0f, 1f, elapsed / buttonFadeInDuration);
             canvasGroup.alpha = alpha;
             yield return null;
@@ -913,54 +733,9 @@ public class UpgradeWheelUI : MonoBehaviour
 
     private void OnTier1SelectedTransition(WheelUpgradeOption option)
     {
-        selectedTier1Option = option;
-
         if (isTransitionMode && transitionAllowedTier == 1)
         {
-            UpdateButtonStatesTransition();
-            UpdateTitle($"Selected: {option.upgradeName}");
-            UpdateDescription(option.description);
-
-            if (confirmButton != null)
-                confirmButton.gameObject.SetActive(true);
-
-            DebugLog($"Tier 1 selected in transition mode: {option.upgradeName}");
-
-            // Apply tank transformation immediately
-            TankTransformationManager transformManager = FindFirstObjectByType<TankTransformationManager>();
-            if (transformManager != null)
-            {
-                string upgradeName = option.upgradeName.ToLower();
-                switch (upgradeName)
-                {
-                    case "heavy":
-                        transformManager.SelectHeavyUpgrade();
-                        break;
-                    case "rapid":
-                        transformManager.SelectRapidUpgrade();
-                        break;
-                    case "balanced":
-                        transformManager.SelectBalancedUpgrade();
-                        break;
-                }
-                DebugLog($"Applied tank transformation: {option.upgradeName}");
-            }
-            else
-            {
-                Debug.LogError("TankTransformationManager not found! Tank appearance will not change.");
-            }
-
-            // In transition mode, immediately trigger the transition manager
-            var transitionManager = FindFirstObjectByType<TransitionWheelUpgrade>();
-            if (transitionManager != null)
-            {
-                DebugLog($"Calling TransitionWheelUpgrade.OnUpgradeSelected for: {option.upgradeName}");
-                transitionManager.OnUpgradeSelected(option);
-            }
-            else
-            {
-                DebugLog("ERROR: TransitionWheelUpgrade not found! Cannot continue transition.");
-            }
+            SelectForConfirmation(option, isTier2: false);
         }
         else
         {
@@ -972,66 +747,44 @@ public class UpgradeWheelUI : MonoBehaviour
     {
         if (isTransitionMode && transitionAllowedTier == 2)
         {
-            DebugLog($"Tier 2 selected in transition mode: {option.upgradeName}");
-
-            // ★★★ NEW: Apply Tier 2 tank transformation immediately ★★★
-            TankTransformationManager transformManager = FindFirstObjectByType<TankTransformationManager>();
-            if (transformManager != null)
-            {
-                string upgradeName = option.upgradeName.ToLower();
-                switch (upgradeName)
-                {
-                    // Heavy Tier 2 upgrades
-                    case "armorpiercing":
-                        transformManager.SelectArmorPiercingUpgrade();
-                        break;
-                    case "superheavy":
-                        transformManager.SelectSuperHeavyUpgrade();
-                        break;
-
-                    // Rapid Tier 2 upgrades
-                    case "burst":
-                        transformManager.SelectBurstUpgrade();
-                        break;
-                    case "machinegun":
-                        transformManager.SelectMachineGunUpgrade();
-                        break;
-
-                    // Balanced Tier 2 upgrades
-                    case "tactical":
-                        transformManager.SelectTacticalUpgrade();
-                        break;
-                    case "versatile":
-                        transformManager.SelectVersatileUpgrade();
-                        break;
-
-                    default:
-                        Debug.LogWarning($"Unknown Tier 2 upgrade: {option.upgradeName}");
-                        break;
-                }
-                DebugLog($"Applied Tier 2 tank transformation: {option.upgradeName}");
-            }
-            else
-            {
-                Debug.LogError("TankTransformationManager not found! Tank appearance will not change.");
-            }
-
-            // In transition mode, immediately trigger the transition manager
-            var transitionManager = FindFirstObjectByType<TransitionWheelUpgrade>();
-            if (transitionManager != null)
-            {
-                DebugLog($"Calling TransitionWheelUpgrade.OnUpgradeSelected for: {option.upgradeName}");
-                transitionManager.OnUpgradeSelected(option);
-            }
-            else
-            {
-                DebugLog("ERROR: TransitionWheelUpgrade not found! Cannot continue transition.");
-            }
+            SelectForConfirmation(option, isTier2: true);
         }
         else
         {
             OnTier2Selected(option);
         }
+    }
+
+    /// <summary>
+    /// Transition mode: remember the clicked option and open the confirmation dialog.
+    /// Nothing is applied or saved here. The tank only changes after the player
+    /// confirms (TransitionWheelUpgrade.ConfirmUpgrade), so cancelling leaves it as it was.
+    /// </summary>
+    private void SelectForConfirmation(WheelUpgradeOption option, bool isTier2)
+    {
+        var transitionManager = FindFirstObjectByType<TransitionWheelUpgrade>();
+        if (transitionManager == null)
+        {
+            Debug.LogError("[UpgradeWheelUI] TransitionWheelUpgrade not found! Cannot continue transition.");
+            return;
+        }
+
+        // Ignore clicks while the confirmation dialog is already open.
+        if (!transitionManager.IsSelectingUpgrade())
+        {
+            DebugLog($"Ignored click on {option.upgradeName}: a choice is already waiting for confirmation");
+            return;
+        }
+
+        if (isTier2) selectedTier2Option = option;
+        else selectedTier1Option = option;
+
+        UpdateButtonStatesTransition();
+        UpdateTitle($"Selected: {option.upgradeName}");
+        UpdateDescription(option.description);
+
+        DebugLog($"Tier {(isTier2 ? 2 : 1)} selected in transition mode: {option.upgradeName}");
+        transitionManager.OnUpgradeSelected(option);
     }
 
     #endregion
@@ -1076,11 +829,11 @@ public class UpgradeWheelUI : MonoBehaviour
 
             if (selectedOption != null)
             {
-                DebugLog($"Transition upgrade confirmed: {selectedOption.upgradeName}");
+                DebugLog($"Transition upgrade chosen: {selectedOption.upgradeName}");
 
-                // Hide the wheel first
-                HideWheel();
-
+                // Do not hide the wheel here. TransitionWheelUpgrade shows the
+                // confirmation dialog and hides the wheel itself after Confirm;
+                // hiding it here left nothing on screen if the player then cancelled.
                 var transitionManager = FindFirstObjectByType<TransitionWheelUpgrade>();
                 if (transitionManager != null)
                 {
@@ -1119,7 +872,11 @@ public class UpgradeWheelUI : MonoBehaviour
             {
                 if (button != null)
                 {
-                    button.SetButtonState(WheelUpgradeButton.ButtonState.Available);
+                    bool isPending = selectedTier1Option != null &&
+                        button.GetUpgradeOption()?.upgradeName == selectedTier1Option.upgradeName;
+                    button.SetButtonState(isPending
+                        ? WheelUpgradeButton.ButtonState.Selected
+                        : WheelUpgradeButton.ButtonState.Available);
                 }
             }
 
@@ -1162,7 +919,10 @@ public class UpgradeWheelUI : MonoBehaviour
 
                     if (parentName.Equals(transitionParentUpgrade, System.StringComparison.OrdinalIgnoreCase))
                     {
-                        button.SetButtonState(WheelUpgradeButton.ButtonState.Available);
+                        bool isPending = selectedTier2Option != null && buttonName == selectedTier2Option.upgradeName;
+                        button.SetButtonState(isPending
+                            ? WheelUpgradeButton.ButtonState.Selected
+                            : WheelUpgradeButton.ButtonState.Available);
                         DebugLog($"✅ Set Tier2 button {buttonName} as Available (parent: {parentName})");
                     }
                     else

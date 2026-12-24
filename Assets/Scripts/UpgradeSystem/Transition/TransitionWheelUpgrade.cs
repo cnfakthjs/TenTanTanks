@@ -41,6 +41,7 @@ public class TransitionWheelUpgrade : MonoBehaviour
     private Transform wheelContainer;
 
     private Canvas dialogCanvas;
+    private GameObject dialogRoot;   // full-screen blocker that holds the panel; stops clicks reaching the wheel
     private GameObject dialogPanel;
     private TextMeshProUGUI dialogTitle;
     private TextMeshProUGUI dialogDescription;
@@ -120,14 +121,17 @@ public class TransitionWheelUpgrade : MonoBehaviour
 
         if (currentState == UpgradeState.ConfirmingUpgrade)
         {
-            if (Keyboard.current.yKey.wasPressedThisFrame)
+            if (Keyboard.current.yKey.wasPressedThisFrame ||
+                Keyboard.current.enterKey.wasPressedThisFrame ||
+                Keyboard.current.numpadEnterKey.wasPressedThisFrame)
             {
-                DebugLog("Y pressed - confirming upgrade");
+                DebugLog("Confirm key pressed");
                 ConfirmUpgrade();
             }
-            else if (Keyboard.current.nKey.wasPressedThisFrame)
+            else if (Keyboard.current.nKey.wasPressedThisFrame ||
+                     Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                DebugLog("N pressed - canceling upgrade");
+                DebugLog("Cancel key pressed");
                 CancelUpgrade();
             }
         }
@@ -146,36 +150,61 @@ public class TransitionWheelUpgrade : MonoBehaviour
     public void ShowUpgradePanel(string transitionType)
     {
         DebugLog("ShowUpgradePanel called with: " + transitionType);
-        ShowUpgradeWheel();
+
+        // Decide which tier this transition offers. The wheel is a new object in
+        // every Transition scene, so the tier has to be set here each time.
+        // Before this fix nothing set tier 2, so Level 3 -> 4 showed tier 1 again
+        // and the tier 2 buttons could not be clicked.
+        int tier = 1;
+        string parent = "";
+        if (transitionType != null && transitionType.Contains("Level 3"))
+        {
+            parent = GetSavedTier1Upgrade();
+            if (string.IsNullOrEmpty(parent))
+            {
+                DebugLog("No saved tier 1 upgrade - skipping the tier 2 choice");
+                ResumeGameplay();
+                return;
+            }
+            tier = 2;
+        }
+
+        ShowUpgradeWheel(tier, parent);
     }
 
-    private void ShowUpgradeWheel()
+    /// <summary>
+    /// The saved tier 1 upgrade (Heavy / Rapid / Balanced), spelled exactly as in
+    /// TankUpgradeSystem, or "" if the player has none.
+    /// </summary>
+    private string GetSavedTier1Upgrade()
     {
-        DebugLog("Showing Upgrade Wheel");
+        if (PlayerDataManager.Instance == null || tankUpgradeSystem == null) return "";
+
+        string saved = PlayerDataManager.Instance.GetCurrentTankTransformation();
+        if (string.IsNullOrEmpty(saved)) return "";
+
+        foreach (var option in tankUpgradeSystem.GetAvailableUpgrades(1))
+        {
+            if (option.upgradeName.Equals(saved, System.StringComparison.OrdinalIgnoreCase))
+                return option.upgradeName;
+        }
+        DebugLog($"Saved transformation '{saved}' is not a tier 1 upgrade");
+        return "";
+    }
+
+    private void ShowUpgradeWheel(int tier, string parentUpgrade)
+    {
+        DebugLog($"Showing Upgrade Wheel - tier {tier}, parent '{parentUpgrade}'");
 
         currentState = UpgradeState.SelectingUpgrade;
+        selectedUpgrade = null;
 
         ActivateWheelComponents();
         FixAllScaleIssuesComprehensive(); // Enhanced scale fixing
 
         if (upgradeWheelUI != null)
         {
-            // ✅ 修正：檢查當前是否已經設定為 transition mode，如果是則不要覆蓋
-            bool isAlreadyInTransitionMode = upgradeWheelUI.IsInTransitionMode(); // 需要暴露這個屬性
-            int currentAllowedTier = upgradeWheelUI.GetTransitionAllowedTier(); // 需要暴露這個屬性
-            string currentParentUpgrade = upgradeWheelUI.GetTransitionParentUpgrade(); // 需要暴露這個屬性
-
-            if (isAlreadyInTransitionMode)
-            {
-                DebugLog($"✅ Already in transition mode: Tier {currentAllowedTier}, Parent: '{currentParentUpgrade}' - preserving settings");
-                // 不重新設定 SetTransitionMode，直接顯示
-            }
-            else
-            {
-                DebugLog("Setting to default Tier 1 transition mode");
-                upgradeWheelUI.SetTransitionMode(1, "");
-            }
-
+            upgradeWheelUI.SetTransitionMode(tier, parentUpgrade);
             upgradeWheelUI.ShowWheelForTransition();
         }
 
@@ -312,6 +341,15 @@ public class TransitionWheelUpgrade : MonoBehaviour
 
     public void OnUpgradeSelected(WheelUpgradeOption upgrade)
     {
+        if (upgrade == null) return;
+
+        // Only one choice at a time: ignore clicks while the dialog is open.
+        if (currentState != UpgradeState.SelectingUpgrade)
+        {
+            DebugLog($"Ignored selection of {upgrade.upgradeName} - state is {currentState}");
+            return;
+        }
+
         DebugLog("Upgrade Selected: " + upgrade.upgradeName);
 
         selectedUpgrade = upgrade;
@@ -326,7 +364,7 @@ public class TransitionWheelUpgrade : MonoBehaviour
     /// </summary>
     private void ShowDetailedConfirmationWithBetterFont(WheelUpgradeOption upgrade)
     {
-        if (dialogPanel == null)
+        if (dialogRoot == null || dialogPanel == null)
         {
             DebugLog("Dialog panel is null - cannot show confirmation");
             return;
@@ -349,11 +387,11 @@ public class TransitionWheelUpgrade : MonoBehaviour
 
         if (dialogInstruction != null)
         {
-            dialogInstruction.text = "Press Y to Confirm | Press N to Cancel";
+            dialogInstruction.text = "Y / Enter: Confirm    N / Esc: Cancel";
             ApplyCustomFontWithVerification(dialogInstruction, instructionFontSize, Color.cyan, "Instruction");
         }
 
-        dialogPanel.SetActive(true);
+        dialogRoot.SetActive(true);
         DebugLog("Dialog shown for: " + upgrade.upgradeName);
 
         // Verify font application after a frame
@@ -503,26 +541,47 @@ public class TransitionWheelUpgrade : MonoBehaviour
     /// </summary>
     private void ConfirmUpgrade()
     {
-        DebugLog("UPGRADE CONFIRMED: " + selectedUpgrade.upgradeName);
+        if (currentState != UpgradeState.ConfirmingUpgrade || selectedUpgrade == null)
+        {
+            DebugLog("Confirm ignored - nothing is waiting for confirmation");
+            return;
+        }
+
+        string upgradeName = selectedUpgrade.upgradeName;
+        DebugLog("UPGRADE CONFIRMED: " + upgradeName);
 
         HideDialog();
 
-        if (tankUpgradeSystem != null && selectedUpgrade != null)
+        // The tank is changed only now, after the player confirmed. Before this
+        // fix it changed (and was saved) as soon as an option was clicked, so
+        // cancelling did not undo it.
+        var transformManager = FindFirstObjectByType<TankTransformationManager>();
+        if (transformManager != null)
         {
-            tankUpgradeSystem.ApplyUpgrade(selectedUpgrade.upgradeName);
-            DebugLog("Applied upgrade: " + selectedUpgrade.upgradeName);
+            transformManager.OnUpgradeSelected(upgradeName); // model + stats + save
+            DebugLog("Applied tank transformation: " + upgradeName);
+        }
+        else
+        {
+            Debug.LogError("[TransitionWheelUpgrade] TankTransformationManager not found! Tank appearance will not change.");
+        }
 
-            // ★★★ PERSISTENCE FIX: Save tank transformation for cross-scene persistence ★★★
-            var playerDataManager = EnsurePlayerDataManager();
-            if (playerDataManager != null)
-            {
-                playerDataManager.SaveTankTransformation(selectedUpgrade.upgradeName);
-                DebugLog($"✓ Saved tank transformation to PlayerDataManager: {selectedUpgrade.upgradeName}");
-            }
-            else
-            {
-                DebugLog("ERROR: Could not create or find PlayerDataManager! Tank transformation will not persist.");
-            }
+        if (tankUpgradeSystem != null)
+        {
+            tankUpgradeSystem.ApplyUpgrade(upgradeName);
+            DebugLog("Applied upgrade: " + upgradeName);
+        }
+
+        // Save for the next scenes even if no TankTransformationManager was found.
+        var playerDataManager = EnsurePlayerDataManager();
+        if (playerDataManager != null)
+        {
+            playerDataManager.SaveTankTransformation(upgradeName);
+            DebugLog($"Saved tank transformation to PlayerDataManager: {upgradeName}");
+        }
+        else
+        {
+            DebugLog("ERROR: Could not create or find PlayerDataManager! Tank transformation will not persist.");
         }
 
         HideWheelCompletely();
@@ -565,10 +624,17 @@ public class TransitionWheelUpgrade : MonoBehaviour
     {
         DebugLog("Upgrade Canceled");
 
+        if (currentState != UpgradeState.ConfirmingUpgrade) return;
+
         selectedUpgrade = null;
         currentState = UpgradeState.SelectingUpgrade;
 
         HideDialog();
+
+        // Nothing was applied yet, so only the wheel's highlight needs resetting.
+        if (upgradeWheelUI != null)
+            upgradeWheelUI.ClearPendingSelection();
+
         DebugLog("Returned to upgrade selection");
     }
 
@@ -580,7 +646,9 @@ public class TransitionWheelUpgrade : MonoBehaviour
 
         if (upgradeWheelUI != null)
         {
-            upgradeWheelUI.HideWheel();
+            // HideWheel() starts a closing animation, but the object is deactivated
+            // on the next line, which stopped that animation halfway. Hide instantly.
+            upgradeWheelUI.HideWheelImmediate();
             upgradeWheelUI.gameObject.SetActive(false);
         }
 
@@ -627,8 +695,20 @@ public class TransitionWheelUpgrade : MonoBehaviour
 
         dialogCanvasGO.AddComponent<UnityEngine.UI.GraphicRaycaster>();
 
+        // Full-screen, semi-transparent blocker: while the dialog is open, clicks
+        // cannot reach the wheel underneath.
+        dialogRoot = new GameObject("EnhancedConfirmationBlocker");
+        dialogRoot.transform.SetParent(dialogCanvas.transform, false);
+        var blockerImage = dialogRoot.AddComponent<UnityEngine.UI.Image>();
+        blockerImage.color = new Color(0f, 0f, 0f, 0.35f);
+        var blockerRect = dialogRoot.GetComponent<RectTransform>();
+        blockerRect.anchorMin = Vector2.zero;
+        blockerRect.anchorMax = Vector2.one;
+        blockerRect.offsetMin = Vector2.zero;
+        blockerRect.offsetMax = Vector2.zero;
+
         dialogPanel = new GameObject("EnhancedConfirmationPanel");
-        dialogPanel.transform.SetParent(dialogCanvas.transform, false);
+        dialogPanel.transform.SetParent(dialogRoot.transform, false);
 
         var panelImage = dialogPanel.AddComponent<UnityEngine.UI.Image>();
         panelImage.color = new Color(0.05f, 0.05f, 0.05f, 0.97f);
@@ -649,7 +729,11 @@ public class TransitionWheelUpgrade : MonoBehaviour
 
         CreateBetterFontText("EnhancedTitle", dialogPanel, new Vector2(0, 200), titleFontSize, Color.yellow, out dialogTitle);
         CreateBetterFontText("EnhancedDescription", dialogPanel, Vector2.zero, descriptionFontSize, Color.white, out dialogDescription);
-        CreateBetterFontText("EnhancedInstruction", dialogPanel, new Vector2(0, -220), instructionFontSize, Color.cyan, out dialogInstruction);
+        CreateBetterFontText("EnhancedInstruction", dialogPanel, new Vector2(0, -170), instructionFontSize, Color.cyan, out dialogInstruction);
+
+        // Clickable buttons as well as the keys, so the mouse alone can finish the upgrade.
+        CreateDialogButton("ConfirmButton", "Confirm", new Vector2(-170, -240), new Color(0.15f, 0.55f, 0.2f, 1f), ConfirmUpgrade);
+        CreateDialogButton("CancelButton", "Cancel", new Vector2(170, -240), new Color(0.6f, 0.15f, 0.15f, 1f), CancelUpgrade);
 
         HideDialog();
         DebugLog("Enhanced dialog creation complete");
@@ -689,11 +773,46 @@ public class TransitionWheelUpgrade : MonoBehaviour
         textRect.anchoredPosition = position;
     }
 
+    private void CreateDialogButton(string name, string label, Vector2 position, Color color, UnityEngine.Events.UnityAction onClick)
+    {
+        GameObject buttonGO = new GameObject(name);
+        buttonGO.transform.SetParent(dialogPanel.transform, false);
+
+        var image = buttonGO.AddComponent<UnityEngine.UI.Image>();
+        image.color = color;
+
+        var button = buttonGO.AddComponent<UnityEngine.UI.Button>();
+        button.targetGraphic = image;
+        button.onClick.AddListener(onClick);
+
+        var rect = buttonGO.GetComponent<RectTransform>();
+        rect.anchorMin = new Vector2(0.5f, 0.5f);
+        rect.anchorMax = new Vector2(0.5f, 0.5f);
+        rect.sizeDelta = new Vector2(260, 70);
+        rect.anchoredPosition = position;
+
+        GameObject textGO = new GameObject("Label");
+        textGO.transform.SetParent(buttonGO.transform, false);
+        var text = textGO.AddComponent<TextMeshProUGUI>();
+        text.text = label;
+        if (customFont != null) text.font = customFont;
+        text.fontSize = instructionFontSize;
+        text.color = Color.white;
+        text.alignment = TextAlignmentOptions.Center;
+        text.raycastTarget = false;
+
+        var textRect = textGO.GetComponent<RectTransform>();
+        textRect.anchorMin = Vector2.zero;
+        textRect.anchorMax = Vector2.one;
+        textRect.offsetMin = Vector2.zero;
+        textRect.offsetMax = Vector2.zero;
+    }
+
     private void HideDialog()
     {
-        if (dialogPanel != null)
+        if (dialogRoot != null)
         {
-            dialogPanel.SetActive(false);
+            dialogRoot.SetActive(false);
         }
     }
 
@@ -710,6 +829,12 @@ public class TransitionWheelUpgrade : MonoBehaviour
     public bool IsUpgradeInProgress()
     {
         return currentState != UpgradeState.Hidden;
+    }
+
+    /// <summary>True while the wheel is open and no choice is waiting for confirmation.</summary>
+    public bool IsSelectingUpgrade()
+    {
+        return currentState == UpgradeState.SelectingUpgrade;
     }
 
     [ContextMenu("Test Font Loading")]

@@ -409,6 +409,10 @@ public class WheelUpgradeButton : MonoBehaviour, IPointerEnterHandler, IPointerE
 
     public void OnPointerClick(PointerEventData eventData)
     {
+        // The prefab also has a Button component whose onClick already calls
+        // OnButtonClick. Handling the click here as well made every click fire
+        // twice, so only use this path when there is no Button component.
+        if (button != null) return;
         OnButtonClick();
     }
 
