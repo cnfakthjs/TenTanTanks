@@ -76,3 +76,9 @@ crashlytics-build.properties
 # macOS
 .DS_Store
 
+
+# Crash dumps
+mono_crash.*
+# Unity auto-recovery scenes
+[Aa]ssets/_Recovery/
+[Aa]ssets/_Recovery.meta
